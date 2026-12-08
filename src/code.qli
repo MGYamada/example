@@ -1,0 +1,70 @@
+//! Three-qubit repetition codes against one bit flip or one phase flip.
+//!
+//! The logical state alpha|0> + beta|1> is stored in ((a, b), c). Recovery
+//! assumes ideal operations and at most one error of the protected kind.
+//! Outside that premise it can apply a logical error. Syndromes are returned
+//! as (first parity, second parity) so that the caller can inspect them.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::gate::{cnot, x};
+use std::measurement::parity_zz;
+use transform::hadamard3;
+
+/// Encode alpha|0> + beta|1> as alpha|000> + beta|111>.
+/// The input owner becomes the three-wire code owner.
+pub isometry fn encode_bit_flip(q: Q<Bit>) -> Q<((Bit, Bit), Bit)> {
+    basis q as a {
+        ((a, a), a)
+    }
+}
+
+/// Measure Z(a)Z(b) and Z(b)Z(c), then undo the single X error they locate.
+/// Return the code owner and the syndrome. Syndrome (0, 0) reports no error,
+/// (1, 0) an error on a, (1, 1) on b and (0, 1) on c.
+pub observe fn recover_bit_flip(q: Q<((Bit, Bit), Bit)>) -> (Q<((Bit, Bit), Bit)>, (Bit, Bit)) {
+    let (ab, c) = split(q);
+    let (a, b) = split(ab);
+    let ((a, b), first) = parity_zz(a, b);
+    let ((b, c), second) = parity_zz(b, c);
+    let ((a, b), c) = if first {
+        if second {
+            ((a, x(b)), c)
+        } else {
+            ((x(a), b), c)
+        }
+    } else {
+        if second {
+            ((a, b), x(c))
+        } else {
+            ((a, b), c)
+        }
+    };
+    (join(join(a, b), c), (first, second))
+}
+
+/// Invert `encode_bit_flip` on the code space. Return (logical, (b, c)).
+/// On a code state both auxiliaries are |0>. They stay owned: the caller
+/// measures or discards them explicitly.
+pub unitary fn decode_bit_flip(q: Q<((Bit, Bit), Bit)>) -> (Q<Bit>, (Q<Bit>, Q<Bit>)) {
+    let (ab, c) = split(q);
+    let (a, b) = split(ab);
+    let (a, b) = cnot(a, b);
+    let (a, c) = cnot(a, c);
+    (a, (b, c))
+}
+
+/// Encode alpha|0> + beta|1> as alpha|+++> + beta|--->.
+pub isometry fn encode_phase_flip(q: Q<Bit>) -> Q<((Bit, Bit), Bit)> {
+    hadamard3(encode_bit_flip(q))
+}
+
+/// Measure X(a)X(b) and X(b)X(c), then undo the single Z error they locate.
+/// The syndrome has the same reading as in `recover_bit_flip`.
+pub observe fn recover_phase_flip(q: Q<((Bit, Bit), Bit)>) -> (Q<((Bit, Bit), Bit)>, (Bit, Bit)) {
+    let (q, syndrome) = recover_bit_flip(hadamard3(q));
+    (hadamard3(q), syndrome)
+}
+
+/// Invert `encode_phase_flip` on the code space. Return (logical, (b, c)).
+pub unitary fn decode_phase_flip(q: Q<((Bit, Bit), Bit)>) -> (Q<Bit>, (Q<Bit>, Q<Bit>)) {
+    decode_bit_flip(hadamard3(q))
+}

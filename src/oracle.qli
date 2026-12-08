@@ -1,0 +1,72 @@
+//! Phase oracles and reflections on two bits.
+//!
+//! A phase oracle for a predicate f applies O_f|x> = (-1)^f(x)|x>: marked
+//! labels receive phase -1. A reflection 2|s><s| - I has the opposite sign on
+//! its distinguished state. The two conventions must not be exchanged under
+//! coherent control. Every operation consumes and returns the pair owner and
+//! restores any temporary auxiliary to zero.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use gate::cz;
+use std::gate::{x, z};
+
+/// Mark exactly the label (first, second): phase -1 on it and +1 elsewhere.
+/// The static bits select the label, for example `mark2[1, 0]` marks |10>.
+pub unitary fn mark2[const first: Nat, const second: Nat](q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)>
+        requires first <= 1,
+        second <= 1 {
+    let (a, b) = split(q);
+    let a = if static first == 0 {
+        x(a)
+    } else {
+        a
+    };
+    let b = if static second == 0 {
+        x(b)
+    } else {
+        b
+    };
+    let (a, b) = cz(a, b);
+    let a = if static first == 0 {
+        x(a)
+    } else {
+        a
+    };
+    let b = if static second == 0 {
+        x(b)
+    } else {
+        b
+    };
+    join(a, b)
+}
+
+/// Phase oracle of the linear predicate f(a, b) = first*a xor second*b:
+/// the operator Z^first tensor Z^second, with the secret (first, second).
+pub unitary fn linear2[const first: Nat, const second: Nat](q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)>
+        requires first <= 1,
+        second <= 1 {
+    let (a, b) = split(q);
+    let a = if static first == 1 {
+        z(a)
+    } else {
+        a
+    };
+    let b = if static second == 1 {
+        z(b)
+    } else {
+        b
+    };
+    join(a, b)
+}
+
+/// Return 0 exactly on (0, 0), and 1 on every other pair of labels.
+classical fn nonzero2((a, b): (Bit, Bit)) -> Bit {
+    not (not a and not b)
+}
+
+/// Apply the phase-fixed reflection 2|00><00| - I: phase +1 on |00> and -1 on
+/// the three other labels. The computed auxiliary returns to zero.
+pub unitary fn reflect_zero2(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    with_computed(q, nonzero2) {
+        |ancilla| z(ancilla)
+    }
+}

@@ -1,0 +1,88 @@
+//! Phase-fixed gates that complement `std::gate`.
+//!
+//! Every body is ordinary checked source built from `h`, the bundled gates and
+//! the operation constructors. A gate consumes its owners and returns them in
+//! the documented order. Inputs may be entangled with external references.
+//! Exact contracts are declared in `contract`. `conformance` binds a selection
+//! of these gates to their contracts.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::gate::{cnot, s, toffoli, x, z};
+
+/// Inverse of `std::gate::s`: diag(1, -i), written as one dyadic phase.
+/// The bundled `sdg` is `adjoint(s)`. This form needs no operation transform.
+unitary fn s_inverse(q: Q<Bit>) -> Q<Bit> {
+    phase[3, 2](q)
+}
+
+/// Pauli Y = [[0, -i], [i, 0]]: Y|0> = i|1> and Y|1> = -i|0>, with exact phase.
+/// Consume and return the one Bit owner. No auxiliary wire.
+pub unitary fn y(q: Q<Bit>) -> Q<Bit> {
+    s(x(s_inverse(q)))
+}
+
+/// Square root of X: (1/2) [[1+i, 1-i], [1-i, 1+i]] = H S H.
+/// Two applications equal `std::gate::x` exactly, including phase.
+pub unitary fn sx(q: Q<Bit>) -> Q<Bit> {
+    h(s(h(q)))
+}
+
+/// Inverse of `sx`: (1/2) [[1-i, 1+i], [1+i, 1-i]] = H S^-1 H.
+pub unitary fn sxdg(q: Q<Bit>) -> Q<Bit> {
+    h(s_inverse(h(q)))
+}
+
+/// Apply Z^phase_bit X^parity_bit, where X acts first.
+/// The two ordinary bits select gates. They do not coherently control `q`.
+/// With both bits zero the owner returns unchanged.
+pub unitary fn pauli(phase_bit: Bit, parity_bit: Bit, q: Q<Bit>) -> Q<Bit> {
+    let q = if parity_bit {
+        x(q)
+    } else {
+        q
+    };
+    if phase_bit {
+        z(q)
+    } else {
+        q
+    }
+}
+
+/// Controlled Z = diag(1, 1, 1, -1). The gate is symmetric in its two owners.
+/// Return both owners in their input order.
+pub unitary fn cz(a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, Q<Bit>) {
+    controlled(z)(a, b)
+}
+
+/// Controlled Y. Inputs and outputs are control then target.
+/// The target receives the exact `y` matrix on the control-one subspace.
+pub unitary fn cy(control: Q<Bit>, target: Q<Bit>) -> (Q<Bit>, Q<Bit>) {
+    controlled(y)(control, target)
+}
+
+/// Named Hadamard. `controlled` takes a declared function, and `h` is a
+/// primitive.
+unitary fn hadamard_leaf(q: Q<Bit>) -> Q<Bit> {
+    h(q)
+}
+
+/// Controlled Hadamard. Inputs and outputs are control then target.
+pub unitary fn ch(control: Q<Bit>, target: Q<Bit>) -> (Q<Bit>, Q<Bit>) {
+    controlled(hadamard_leaf)(control, target)
+}
+
+/// Doubly controlled Z: phase -1 exactly on |111>, +1 on every other label.
+/// The gate is symmetric in its three owners. Return ((a, b), c).
+pub unitary fn ccz(a: Q<Bit>, b: Q<Bit>, c: Q<Bit>) -> ((Q<Bit>, Q<Bit>), Q<Bit>) {
+    let ((a, b), c) = toffoli(a, b, h(c));
+    ((a, b), h(c))
+}
+
+/// Fredkin gate (controlled SWAP): exchange the states of `a` and `b` exactly
+/// when the control is one, with coefficient +1. Return (control, (a, b)).
+/// Every owner keeps its wire. No workspace is allocated.
+pub unitary fn fredkin(control: Q<Bit>, a: Q<Bit>, b: Q<Bit>) -> (Q<Bit>, (Q<Bit>, Q<Bit>)) {
+    let (b, a) = cnot(b, a);
+    let ((control, a), b) = toffoli(control, a, b);
+    let (b, a) = cnot(b, a);
+    (control, (a, b))
+}

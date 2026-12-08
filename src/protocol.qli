@@ -1,0 +1,57 @@
+//! Protocols built from a shared Bell pair.
+//!
+//! Message bits are ordered (phase bit, parity bit) throughout, matching
+//! `state::bell_state`, `measurement::measure_bell` and `gate::pauli`.
+//! Each description is the intended ideal instrument. It is a documented
+//! contract, not a theorem supplied by the types.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use gate::pauli;
+use measurement::measure_bell;
+use state::bell;
+
+/// Teleport `input` through an existing pair (sender, receiver), which the
+/// caller promises is in the state `state::bell()`. Consume the input and the
+/// sender half. Return the two-bit message and the corrected receiver.
+/// Correlations between the input and any external reference are preserved.
+pub observe fn teleport_through(input: Q<Bit>, sender: Q<Bit>, receiver: Q<Bit>)
+        -> ((Bit, Bit), Q<Bit>) {
+    let (phase_bit, parity_bit) = measure_bell(input, sender);
+    ((phase_bit, parity_bit), pauli(phase_bit, parity_bit, receiver))
+}
+
+/// Teleport `input` through a fresh Bell pair. Each of the four messages has
+/// probability 1/4, and the returned owner carries the input state.
+pub observe fn teleport(input: Q<Bit>) -> ((Bit, Bit), Q<Bit>) {
+    let (sender, receiver) = bell();
+    teleport_through(input, sender, receiver)
+}
+
+/// Superdense coding, sender side: encode two ordinary bits into one half of
+/// a shared Bell pair. The result is `state::bell_state(phase_bit, parity_bit)`
+/// once the half rejoins its partner.
+pub unitary fn dense_encode(phase_bit: Bit, parity_bit: Bit, half: Q<Bit>) -> Q<Bit> {
+    pauli(phase_bit, parity_bit, half)
+}
+
+/// Superdense coding, receiver side: consume both halves and return the
+/// encoded (phase bit, parity bit).
+pub observe fn dense_decode(half: Q<Bit>, partner: Q<Bit>) -> (Bit, Bit) {
+    measure_bell(half, partner)
+}
+
+/// Send two ordinary bits through one qubit and a fresh shared Bell pair.
+/// The result equals the input for all four messages.
+pub observe fn dense_round_trip(phase_bit: Bit, parity_bit: Bit) -> (Bit, Bit) {
+    let (half, partner) = bell();
+    dense_decode(dense_encode(phase_bit, parity_bit, half), partner)
+}
+
+/// Entanglement swapping: prepare two Bell pairs, measure their inner halves
+/// and correct one outer owner. Return the uniform two-bit message and the
+/// two outer owners, which share `state::bell()` for every message.
+pub observe fn swap_entanglement() -> ((Bit, Bit), (Q<Bit>, Q<Bit>)) {
+    let (left, inner_left) = bell();
+    let (inner_right, right) = bell();
+    let (message, right) = teleport_through(inner_left, inner_right, right);
+    (message, (left, right))
+}

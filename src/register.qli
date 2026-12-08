@@ -1,0 +1,38 @@
+//! Explicit adapters between tuple owners and sized registers.
+//!
+//! A tuple such as `(Bit, Bit)` and a register `Bits<2>` are distinct types,
+//! and the checker inserts no conversion between them. These structural maps
+//! have coefficient +1 and emit no gate. The first tuple leaf becomes register
+//! coordinate zero, which has weight one in `std::transform::qft`.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::structure::{consume_empty, empty};
+
+/// Repackage the pair (a, b) as a two-bit register with a at coordinate zero.
+pub unitary fn pack2(q: Q<(Bit, Bit)>) -> Q<Bits<2>> {
+    let (a, b) = split(q);
+    put_bit[2, 1](b, put_bit[1, 0](a, empty()))
+}
+
+/// Inverse of `pack2`: coordinate zero becomes the first leaf of the pair.
+pub unitary fn unpack2(q: Q<Bits<2>>) -> Q<(Bit, Bit)> {
+    let (b, rest) = take_bit[2, 1](q);
+    let (a, rest) = take_bit[1, 0](rest);
+    consume_empty(rest);
+    join(a, b)
+}
+
+/// Repackage ((a, b), c) as a three-bit register with a at coordinate zero.
+pub unitary fn pack3(q: Q<((Bit, Bit), Bit)>) -> Q<Bits<3>> {
+    let (ab, c) = split(q);
+    let (a, b) = split(ab);
+    put_bit[3, 2](c, put_bit[2, 1](b, put_bit[1, 0](a, empty())))
+}
+
+/// Inverse of `pack3`: coordinates zero, one and two become a, b and c.
+pub unitary fn unpack3(q: Q<Bits<3>>) -> Q<((Bit, Bit), Bit)> {
+    let (c, rest) = take_bit[3, 2](q);
+    let (b, rest) = take_bit[2, 1](rest);
+    let (a, rest) = take_bit[1, 0](rest);
+    consume_empty(rest);
+    join(join(a, b), c)
+}

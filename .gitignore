@@ -1,0 +1,8 @@
+# Regenerable qlirgo and qlidoc artifacts.
+/target/
+
+# Formatter backups written by `qlirgo fmt --backup`.
+*.qli.bk
+
+# Host noise.
+.DS_Store

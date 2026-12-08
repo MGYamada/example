@@ -1,0 +1,87 @@
+//! Exact contracts for the operations of this library.
+//!
+//! A Meaning states the complete action of an operation: every column, the
+//! exact phase and the axis order. It contains no gates. Phases are powers of
+//! zeta_8 = exp(2*pi*i/8). A `phase_by` function returns the exponent bits
+//! (b0, (b1, b2)), read as b0 + 2*b1 + 4*b2.
+//!
+//! Operations that mix amplitudes have no monomial table. Their contract is
+//! a reference program: an independent ordinary function with the same action.
+//!
+//! Declaring a Meaning proves nothing about an implementation. `conformance`
+//! binds implementations to these Meanings, and the native checker decides
+//! each comparison. `PauliX`, `Hadamard` and `Hadamard2` are building blocks of
+//! the composed Meanings.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::gate::{cnot, s, t, x};
+
+classical fn same(b: Bit) -> Bit {
+    b
+}
+
+classical fn flip(b: Bit) -> Bit {
+    not b
+}
+
+classical fn y_phase(b: Bit) -> (Bit, (Bit, Bit)) {
+    (0, (1, b))
+}
+
+/// Identity on one Bit: |b> -> |b>.
+pub meaning Identity: Bit = permutation_by(same);
+
+/// Pauli X: |b> -> |not b>, coefficient +1.
+pub meaning PauliX: Bit = permutation_by(flip);
+
+/// The diagonal factor of Y: phase i on |0> and -i on |1>.
+meaning YPhase: Bit = phase_by(y_phase);
+
+/// Pauli Y: |0> -> i|1> and |1> -> -i|0>. The contract of `gate::y`.
+pub meaning PauliY: Bit = compose(YPhase, PauliX);
+
+unitary fn hadamard_reference(q: Q<Bit>) -> Q<Bit> {
+    h(q)
+}
+
+/// The Euler form zeta_8 * S^-1 X H S of the square root of X.
+unitary fn sx_reference(q: Q<Bit>) -> Q<Bit> {
+    global_phase_eighth(phase[3, 2](x(h(s(q)))))
+}
+
+/// Hadamard: |b> -> (|0> + (-1)^b |1>)/sqrt(2).
+pub meaning Hadamard: Bit = reference(hadamard_reference);
+
+/// Square root of X: (1/2) [[1+i, 1-i], [1-i, 1+i]]. The contract of `gate::sx`.
+pub meaning SqrtX: Bit = reference(sx_reference);
+
+classical fn same2((a, b): (Bit, Bit)) -> (Bit, Bit) {
+    (a, b)
+}
+
+classical fn nonzero_phase((a, b): (Bit, Bit)) -> (Bit, (Bit, Bit)) {
+    (0, (0, not (not a and not b)))
+}
+
+/// Identity on an ordered pair of Bits.
+pub meaning Identity2: (Bit, Bit) = permutation_by(same2);
+
+/// Controlled Hadamard as (I tensor S H T) CX (I tensor T^-1 H S^-1).
+unitary fn ch_reference(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    let (control, target) = split(q);
+    let (control, target) = cnot(control, phase[7, 3](h(phase[3, 2](target))));
+    join(control, s(h(t(target))))
+}
+
+/// Controlled Hadamard in control/target order. The contract of `gate::ch`.
+pub meaning ControlledHadamard: (Bit, Bit) = reference(ch_reference);
+
+/// Hadamard on both leaves of an ordered pair.
+pub meaning Hadamard2: (Bit, Bit) = tensor(Hadamard, Hadamard);
+
+/// The reflection 2|00><00| - I: phase -1 on every label except |00>.
+/// The contract of `oracle::reflect_zero2`.
+pub meaning ReflectZero2: (Bit, Bit) = phase_by(nonzero_phase);
+
+/// Hadamard on all three leaves of ((a, b), c). The contract of
+/// `transform::hadamard3`.
+pub meaning Hadamard3: ((Bit, Bit), Bit) = tensor(Hadamard2, Hadamard);

@@ -1,0 +1,72 @@
+//! Conformance requests: implementations against their exact contracts.
+//!
+//! `checked_op(implementation, Meaning)` asks the native checker to compare
+//! the gates of the implementation with the Meaning on every input, including
+//! phase and axis order. `qlirgo check` and `qlirgo build` decide every request
+//! below. A request covers exactly the named implementation at its size.
+//!
+//! Each request spends part of the project-wide expansion budget, so this
+//! module binds a representative selection: a monomial gate, two reference
+//! programs, an inverse pair, a phase reflection, a structural round trip and
+//! a tensor product. The runnable examples under `docs/` exercise the other
+//! operations.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use contract::{ControlledHadamard, Hadamard3, Identity, Identity2, PauliY, ReflectZero2, SqrtX};
+use gate::{ch, sx, sxdg, y};
+use oracle::reflect_zero2;
+use register::{pack2, unpack2};
+use transform::hadamard3;
+
+/// Apply a checked operation to one owner with the complete Basis tree A.
+unitary fn apply[const A: Basis, const U: Op<A>](q: Q<A>) -> Q<A> requires Applicable(U) {
+    U(q)
+}
+
+/// `gate::y` is Pauli Y with its exact phase.
+unitary fn y_conforms(q: Q<Bit>) -> Q<Bit> {
+    apply[type(Bit), checked_op(y, PauliY)](q)
+}
+
+/// `gate::sx` equals the independent Euler form, including the global phase.
+unitary fn sx_conforms(q: Q<Bit>) -> Q<Bit> {
+    apply[type(Bit), checked_op(sx, SqrtX)](q)
+}
+
+unitary fn sx_then_sxdg(q: Q<Bit>) -> Q<Bit> {
+    sxdg(sx(q))
+}
+
+/// `gate::sxdg` is the exact inverse of `gate::sx`.
+unitary fn sxdg_inverts_sx(q: Q<Bit>) -> Q<Bit> {
+    apply[type(Bit), checked_op(sx_then_sxdg, Identity)](q)
+}
+
+unitary fn ch_pair(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    let (control, target) = split(q);
+    let (control, target) = ch(control, target);
+    join(control, target)
+}
+
+/// `gate::ch` equals the CNOT-based reference circuit, including its sign.
+unitary fn ch_conforms(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    apply[type((Bit, Bit)), checked_op(ch_pair, ControlledHadamard)](q)
+}
+
+/// `oracle::reflect_zero2` is 2|00><00| - I, not its negative.
+unitary fn reflect_zero2_conforms(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    apply[type((Bit, Bit)), checked_op(reflect_zero2, ReflectZero2)](q)
+}
+
+unitary fn pack2_round_trip(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    unpack2(pack2(q))
+}
+
+/// `register::unpack2` is the exact inverse of `register::pack2`.
+unitary fn unpack2_inverts_pack2(q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)> {
+    apply[type((Bit, Bit)), checked_op(pack2_round_trip, Identity2)](q)
+}
+
+/// `transform::hadamard3` is H tensor H tensor H on ((a, b), c).
+unitary fn hadamard3_conforms(q: Q<((Bit, Bit), Bit)>) -> Q<((Bit, Bit), Bit)> {
+    apply[type(((Bit, Bit), Bit)), checked_op(hadamard3, Hadamard3)](q)
+}
