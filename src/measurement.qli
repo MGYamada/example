@@ -1,0 +1,52 @@
+//! Complete measurement instruments that complement `std::measurement`.
+//!
+//! Every function has the Observe effect. Measured owners are consumed.
+//! Nondestructive instruments return their data owners explicitly.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::gate::cnot;
+use std::state::init0;
+use std::structure::consume_empty;
+
+/// Measure the Y eigenvalue (-1)^b and return the classical result b.
+/// (|0> + i|1>)/sqrt(2) gives 0 and (|0> - i|1>)/sqrt(2) gives 1.
+pub observe fn measure_y(q: Q<Bit>) -> Bit {
+    measure_z(h(phase[3, 2](q)))
+}
+
+/// Destructive Bell-basis measurement. Return (phase bit, parity bit).
+/// The state `state::bell_state(phase, parity)` gives exactly (phase, parity).
+/// Both owners are consumed. They may be entangled with external references.
+pub observe fn measure_bell(left: Q<Bit>, right: Q<Bit>) -> (Bit, Bit) {
+    let (left, right) = cnot(left, right);
+    (measure_z(h(left)), measure_z(right))
+}
+
+/// Measure X(a) X(b), consuming an internal meter and returning both data owners.
+/// For result s, the data projector is (I + (-1)^s X tensor X)/2.
+/// Coherence within each parity subspace is preserved. Return ((a, b), s).
+pub observe fn parity_xx(a: Q<Bit>, b: Q<Bit>) -> ((Q<Bit>, Q<Bit>), Bit) {
+    let meter = h(init0());
+    let (meter, a) = cnot(meter, a);
+    let (meter, b) = cnot(meter, b);
+    ((a, b), measure_z(h(meter)))
+}
+
+/// Measure the three bits of ((a, b), c) in Z and consume the owner.
+/// The classical result keeps the same nesting and order.
+pub observe fn measure_z3(q: Q<((Bit, Bit), Bit)>) -> ((Bit, Bit), Bit) {
+    let (ab, c) = split(q);
+    let (a, b) = split(ab);
+    ((measure_z(a), measure_z(b)), measure_z(c))
+}
+
+/// Measure every coordinate of an n-bit register in Z and consume it.
+/// Coordinate k of the result is the outcome of coordinate k of the register.
+pub observe fn measure_all[const n: Nat](q: Q<Bits<n>>) -> Bits<n> {
+    if static n == 0 {
+        consume_empty(q);
+        empty_bits()
+    } else {
+        let (bit, rest) = take_bit[n, 0](q);
+        prepend_bit[n - 1](measure_z(bit), measure_all[n - 1](rest))
+    }
+}

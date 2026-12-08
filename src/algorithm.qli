@@ -1,0 +1,65 @@
+//! Textbook algorithms, generic in the operation they query.
+//!
+//! An oracle or evolution is a static operation argument. Each function lists
+//! the capability it uses: `Applicable` to apply the operation and
+//! `Controllable` to run it under coherent control. The caller supplies an
+//! operation, for example `oracle::mark2[1, 0]`.
+//! Oracles follow the phase convention O_f|x> = (-1)^f(x)|x>.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use measurement::measure_all;
+use state::uniform;
+use std::measurement::measure_z2;
+use std::reflection::reflect_uniform2;
+use std::state::init0;
+use std::transform::hadamard2;
+use transform::inverse_qft;
+
+/// Deutsch's algorithm for a one-bit phase oracle. Return 0 when the
+/// predicate is constant and 1 when it is balanced, with one query.
+pub observe fn deutsch[const Oracle: Op<Bit>]() -> Bit requires Applicable(Oracle) {
+    measure_z(h(Oracle(h(init0()))))
+}
+
+/// Bernstein-Vazirani on two bits. For the phase oracle of a linear predicate
+/// f(a, b) = s0*a xor s1*b, return the secret (s0, s1) with one query.
+pub observe fn bernstein_vazirani2[const Oracle: Op<(Bit, Bit)>]() -> (Bit, Bit)
+        requires Applicable(Oracle) {
+    measure_z2(hadamard2(Oracle(hadamard2(join(init0(), init0())))))
+}
+
+/// One Grover iteration on two bits: the oracle, then the reflection about
+/// the uniform state, 2|s><s| - I.
+pub unitary fn grover_step2[const Oracle: Op<(Bit, Bit)>](q: Q<(Bit, Bit)>) -> Q<(Bit, Bit)>
+        requires Applicable(Oracle) {
+    reflect_uniform2(Oracle(q))
+}
+
+/// Grover search among four labels. For an oracle that marks exactly one
+/// label, one iteration returns that label with probability one.
+pub observe fn grover2[const Oracle: Op<(Bit, Bit)>]() -> (Bit, Bit) requires Applicable(Oracle) {
+    measure_z2(grover_step2[Oracle](hadamard2(join(init0(), init0()))))
+}
+
+/// Phase kickback: coordinate k of the register controls U^(2^k) on the target.
+unitary fn kickback[const n: Nat, const U: Op<Bit>](register: Q<Bits<n>>, target: Q<Bit>)
+        -> (Q<Bits<n>>, Q<Bit>) requires Controllable(U) {
+    if static n == 0 {
+        (register, target)
+    } else {
+        let (control, rest) = take_bit[n, 0](register);
+        let (control, target) = controlled(U)(control, target);
+        let (rest, target) = kickback[n - 1, power(U, 2)](rest, target);
+        (put_bit[n, 0](control, rest), target)
+    }
+}
+
+/// Quantum phase estimation with n bits of precision. For an eigenstate of U
+/// with eigenvalue exp(2*pi*i*y/2^n), return the integer y exactly, as a
+/// register label whose coordinate k has weight 2^k, and the target owner.
+/// Other phases give the usual peaked distribution over y.
+pub observe fn estimate_phase[const n: Nat, const U: Op<Bit>](target: Q<Bit>) -> (Bits<n>, Q<Bit>)
+        requires Controllable(U),
+        n >= 1 {
+    let (register, target) = kickback[n, U](uniform[n](), target);
+    (measure_all[n](inverse_qft[n](register)), target)
+}

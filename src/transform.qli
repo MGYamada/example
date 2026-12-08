@@ -1,0 +1,29 @@
+//! Coherent transformations on tuples and sized registers.
+//!
+//! Register coordinate zero has weight one, as in `std::transform`.
+//! Every function consumes and returns its owner without measurement or
+//! auxiliary wires.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::transform::qft;
+
+/// Apply H to every coordinate of an n-bit register: the Walsh-Hadamard
+/// transform with entries (-1)^(x.y)/sqrt(2^n). `hadamard[0]` is the identity.
+pub unitary fn hadamard[const n: Nat](q: Q<Bits<n>>) -> Q<Bits<n>> {
+    qfor static axis in 0..n carry register = q {
+        let (bit, rest) = take_bit[n, axis](register);
+        yield put_bit[n, axis](h(bit), rest);
+    }
+}
+
+/// Apply H tensor H tensor H to ((a, b), c), preserving owners and order.
+pub unitary fn hadamard3(q: Q<((Bit, Bit), Bit)>) -> Q<((Bit, Bit), Bit)> {
+    let (ab, c) = split(q);
+    let (a, b) = split(ab);
+    join(join(h(a), h(b)), h(c))
+}
+
+/// Inverse quantum Fourier transform: the adjoint of `std::transform::qft[n]`,
+/// with entries exp(-2*pi*i*x*y/2^n)/sqrt(2^n) and the same reversal convention.
+pub unitary fn inverse_qft[const n: Nat](q: Q<Bits<n>>) -> Q<Bits<n>> requires n >= 1 {
+    adjoint(qft[n])(q)
+}

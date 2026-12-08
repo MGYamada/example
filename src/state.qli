@@ -1,0 +1,69 @@
+//! Named state preparations.
+//!
+//! Each function allocates fresh owners and has the Isometry effect. Returned
+//! owners are distinct, and they may be entangled with each other. A
+//! preparation does not act on any existing owner.
+// Copyright 2026 Qleisli Project Contributors. SPDX-License-Identifier: Apache-2.0.
+use std::gate::{cnot, x, z};
+use std::state::init0;
+use std::structure::empty;
+use transform::hadamard;
+
+/// Prepare exactly |1> in one fresh Bit owner.
+pub isometry fn init1() -> Q<Bit> {
+    x(init0())
+}
+
+/// Prepare |+> = (|0> + |1>)/sqrt(2), the +1 eigenstate of X.
+pub isometry fn plus() -> Q<Bit> {
+    h(init0())
+}
+
+/// Prepare |-> = (|0> - |1>)/sqrt(2), the -1 eigenstate of X.
+pub isometry fn minus() -> Q<Bit> {
+    h(x(init0()))
+}
+
+/// Prepare the Bell state (|00> + |11>)/sqrt(2) in two distinct owners.
+pub isometry fn bell() -> (Q<Bit>, Q<Bit>) {
+    cnot(h(init0()), init0())
+}
+
+/// Prepare (|0, parity> + (-1)^phase |1, not parity>)/sqrt(2).
+/// The two ordinary bits select one of the four Bell states. Both zero gives
+/// `bell()`. `measurement::measure_bell` returns the same (phase, parity).
+pub isometry fn bell_state(phase_bit: Bit, parity_bit: Bit) -> (Q<Bit>, Q<Bit>) {
+    let first = if phase_bit {
+        z(h(init0()))
+    } else {
+        h(init0())
+    };
+    let second = if parity_bit {
+        x(init0())
+    } else {
+        init0()
+    };
+    cnot(first, second)
+}
+
+/// Prepare the GHZ state (|000> + |111>)/sqrt(2). Return ((a, b), c).
+pub isometry fn ghz3() -> ((Q<Bit>, Q<Bit>), Q<Bit>) {
+    let (a, b) = bell();
+    let (a, c) = cnot(a, init0());
+    ((a, b), c)
+}
+
+/// Prepare |0...0> in a fresh n-bit register. `zeros[0]` has no physical wire.
+pub isometry fn zeros[const n: Nat]() -> Q<Bits<n>> {
+    if static n == 0 {
+        empty()
+    } else {
+        put_bit[n, 0](init0(), zeros[n - 1]())
+    }
+}
+
+/// Prepare the uniform superposition of all 2^n labels with amplitude
+/// +1/sqrt(2^n) in a fresh n-bit register.
+pub isometry fn uniform[const n: Nat]() -> Q<Bits<n>> {
+    hadamard[n](zeros[n]())
+}

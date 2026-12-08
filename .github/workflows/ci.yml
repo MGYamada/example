@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qrate:
+    name: Check, lint, build, and run documentation examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Every external input is fixed here: the action by commit, each archive
+      # by SHA-256. To change the toolchain, update a version and its digest
+      # together from the SHA256SUMS of the matching release.
+      QLIRGO_VERSION: "0.3.1"
+      QLIRGO_ARCHIVE_SHA256: 296ae8994ef6f914adfb7ba1fe14cea33e5f6dbe12575e319d418f5d2ff6d850
+      QLEISLI_VERSION: "0.3.1"
+      QLEISLI_KERNEL_ARCHIVE_SHA256: a4150713708824b2b85f945ca910c5812aa5a2ea8da451a8ffee75818dbd9eab
+    steps:
+      # This repository uses the SHA-256 object format. actions/checkout
+      # supports it from v7.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm the SHA-256 object format
+        run: test "$(git rev-parse --show-object-format)" = sha256
+
+      - name: Install qlirgo and the matching Qleisli checker
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/qleisli-tools"
+          qlirgo_bundle="qlirgo-$QLIRGO_VERSION-x86_64-unknown-linux-musl"
+          kernel_bundle="qleisli-kernel-$QLEISLI_VERSION-x86_64-unknown-linux-gnu"
+          fetch() {
+            curl --proto '=https' --tlsv1.2 -fLsS --retry 3 --connect-timeout 15 --max-time 300 "$1" -o "$2"
+          }
+          mkdir -p "$tools"
+          cd "$tools"
+          fetch "https://github.com/MGYamada/qlirgo/releases/download/v$QLIRGO_VERSION/$qlirgo_bundle.tar.gz" "$qlirgo_bundle.tar.gz"
+          fetch "https://github.com/MGYamada/Qleisli/releases/download/v$QLEISLI_VERSION/$kernel_bundle.tar.gz" "$kernel_bundle.tar.gz"
+          printf '%s  %s\n' \
+            "$QLIRGO_ARCHIVE_SHA256" "$qlirgo_bundle.tar.gz" \
+            "$QLEISLI_KERNEL_ARCHIVE_SHA256" "$kernel_bundle.tar.gz" > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          tar -xzf "$qlirgo_bundle.tar.gz" --no-same-owner
+          tar -xzf "$kernel_bundle.tar.gz" --no-same-owner
+          test -x "$tools/$qlirgo_bundle/bin/qlirgo"
+          test -x "$tools/$kernel_bundle/bin/qleisli-kernel"
+          printf '%s\n' "$tools/$qlirgo_bundle/bin" >> "$GITHUB_PATH"
+          printf 'QLEISLI_KERNEL=%s\n' "$tools/$kernel_bundle/bin/qleisli-kernel" >> "$GITHUB_ENV"
+
+      - name: Diagnose the toolchain
+        run: |
+          qlirgo --version
+          qlirgo doctor
+
+      - name: Validate the manifest
+        run: qlirgo metadata
+
+      - name: Check formatting
+        run: qlirgo fmt --check
+
+      - name: Check sources and exact contracts
+        run: qlirgo check
+
+      - name: Lint with the explicit policy
+        run: qlirgo lint --lint-config lint.json --deny-warnings --deny-unmatched-scopes
+
+      - name: Build
+        run: qlirgo build
+
+      - name: Run documentation examples
+        run: qlirgo doc --test
+
+      - name: Generate HTML documentation
+        run: qlirgo doc --output-format=html
+
+      - name: Confirm that no tracked or unignored file changed
+        run: test -z "$(git status --porcelain)"
